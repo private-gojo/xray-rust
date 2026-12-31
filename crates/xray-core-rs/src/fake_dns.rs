@@ -359,6 +359,14 @@ impl FakeIpMapper {
             .map_or(FakeIpLookup::Outside, |mapper| mapper.lookup(ip))
     }
 
+    #[cfg(test)]
+    pub(crate) fn domain_for_ipv6(&self, ip: Ipv6Addr) -> Option<Arc<str>> {
+        match self.lookup_ipv6(ip) {
+            FakeIpLookup::Mapped(domain) => Some(domain),
+            FakeIpLookup::InPoolUnmapped | FakeIpLookup::Outside => None,
+        }
+    }
+
     pub(crate) fn domain_for_ipv4(&mut self, ip: Ipv4Addr) -> Option<Arc<str>> {
         let slot = *self.by_ipv4.get(&ip)?;
         Some(Arc::clone(&self.entries.get(slot)?.as_ref()?.domain))
