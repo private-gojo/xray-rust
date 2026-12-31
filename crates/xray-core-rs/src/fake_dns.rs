@@ -182,10 +182,6 @@ impl FakeIpV6Mapper {
         }
     }
 
-    fn domain_for(&self, ip: Ipv6Addr) -> Option<Arc<str>> {
-        let slot = *self.by_ipv6.get(&ip)?;
-        Some(Arc::clone(&self.entries.get(slot)?.as_ref()?.domain))
-    }
 }
 
 impl FakeIpMapper {
@@ -358,11 +354,6 @@ impl FakeIpMapper {
         self.ipv6.as_mut()?.allocate(domain, self.ttl)
     }
 
-    /// Resolves a synthetic IPv6 address back to its DNS name without extending its lease.
-    pub(crate) fn domain_for_ipv6(&self, ip: Ipv6Addr) -> Option<Arc<str>> {
-        self.ipv6.as_ref()?.domain_for(ip)
-    }
-
     pub(crate) fn lookup_ipv6(&self, ip: Ipv6Addr) -> FakeIpLookup {
         self.ipv6
             .as_ref()
@@ -503,10 +494,6 @@ mod tests {
 
         assert_eq!(first, second);
         assert_eq!(
-            mapper.domain_for_ipv6(first).as_deref(),
-            Some("example.com")
-        );
-        assert_eq!(
             mapper.lookup_ipv6(first),
             FakeIpLookup::Mapped(Arc::from("example.com"))
         );
@@ -543,7 +530,10 @@ mod tests {
             ipv6.allocate_at("second.example", start + Duration::from_secs(60), 60),
             Some(first)
         );
-        assert_eq!(ipv6.domain_for(first).as_deref(), Some("second.example"));
+        assert_eq!(
+            ipv6.lookup(first),
+            FakeIpLookup::Mapped(Arc::from("second.example"))
+        );
     }
 
     #[test]
