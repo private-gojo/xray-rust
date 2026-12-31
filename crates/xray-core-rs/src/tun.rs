@@ -593,7 +593,7 @@ impl FakeIpMapper {
                 DNS_RCODE_NOERROR,
             ));
         }
-        if question.qtype == DNS_TYPE_A && question.qclass == DNS_CLASS_IN {
+        if question.qclass == DNS_CLASS_IN && question.qtype == DNS_TYPE_A {
             if !self.answers(false) {
                 return Some(build_dns_response(
                     query,
@@ -615,7 +615,35 @@ impl FakeIpMapper {
             return Some(build_dns_response(
                 query,
                 &question,
-                Some(ip),
+                Some(IpAddr::V4(ip)),
+                self.ttl(),
+                DNS_RCODE_NOERROR,
+            ));
+        }
+
+        if question.qclass == DNS_CLASS_IN && question.qtype == DNS_TYPE_AAAA {
+            if !self.answers(true) {
+                return Some(build_dns_response(
+                    query,
+                    &question,
+                    None,
+                    self.ttl(),
+                    DNS_RCODE_NOERROR,
+                ));
+            }
+            let Some(ip) = self.allocate_ipv6(&question.domain) else {
+                return Some(build_dns_response(
+                    query,
+                    &question,
+                    None,
+                    self.ttl(),
+                    DNS_RCODE_SERVFAIL,
+                ));
+            };
+            return Some(build_dns_response(
+                query,
+                &question,
+                Some(IpAddr::V6(ip)),
                 self.ttl(),
                 DNS_RCODE_NOERROR,
             ));
@@ -2409,7 +2437,7 @@ fn parse_dns_question(packet: &[u8]) -> Option<DnsQuestion> {
 fn build_dns_response(
     query: &[u8],
     question: &DnsQuestion,
-    answer: Option<Ipv4Addr>,
+    answer: Option<IpAddr>,
     ttl: u32,
     rcode: u16,
 ) -> Bytes {
@@ -2428,11 +2456,23 @@ fn build_dns_response(
 
     if let Some(ip) = answer.filter(|_| has_answer) {
         response.extend_from_slice(&[0xc0, 0x0c]);
-        response.extend_from_slice(&DNS_TYPE_A.to_be_bytes());
+        let qtype = match ip {
+            IpAddr::V4(_) => DNS_TYPE_A,
+            IpAddr::V6(_) => DNS_TYPE_AAAA,
+        };
+        response.extend_from_slice(&qtype.to_be_bytes());
         response.extend_from_slice(&DNS_CLASS_IN.to_be_bytes());
         response.extend_from_slice(&ttl.to_be_bytes());
-        response.extend_from_slice(&4_u16.to_be_bytes());
-        response.extend_from_slice(&ip.octets());
+        match ip {
+            IpAddr::V4(ip) => {
+                response.extend_from_slice(&4_u16.to_be_bytes());
+                response.extend_from_slice(&ip.octets());
+            }
+            IpAddr::V6(ip) => {
+                response.extend_from_slice(&16_u16.to_be_bytes());
+                response.extend_from_slice(&ip.octets());
+            }
+        }
     }
 
     Bytes::from(response)
@@ -6605,6 +6645,13 @@ mod tests {
         let config = xray_config::DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: xray_config::IpCidr::new(IpAddr::V4(network), prefix).unwrap(),
+            ipv6_pool: Some(
+                xray_config::IpCidr::new(
+                    IpAddr::V6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
+                    48,
+                )
+                .unwrap(),
+            ),
             pool_size,
             ttl,
         };
@@ -9525,6 +9572,11 @@ mod tests {
         assert_eq!(dns_response_id(&response), Some(0x1207));
         assert_eq!(u16::from_be_bytes([response[6], response[7]]), 0);
         assert_eq!(mapper.mapping_count(), 0);
+
+        let aaaa_query = build_dns_query(0x1208, "www.example.com", DNS_TYPE_AAAA, DNS_CLASS_IN);
+        let aaaa_response = mapper.fake_dns_response(&aaaa_query, false).unwrap();
+        assert_eq!(u16::from_be_bytes([aaaa_response[6], aaaa_response[7]]), 1);
+        assert!(dns_response_answer_ipv6(&aaaa_response).is_some());
     }
 
     #[test]
@@ -9546,7 +9598,7 @@ mod tests {
     }
 
     #[test]
-    fn fake_dns_response_returns_nodata_for_aaaa_query() {
+    fn fake_dns_response_answers_aaaa_query_and_records_ipv6_mapping() {
         let mut mapper = test_fake_ip_mapper(
             Ipv4Addr::new(198, 18, 0, 0),
             15,
@@ -9557,8 +9609,14 @@ mod tests {
         let query = build_dns_query(0x1205, "www.example.com", DNS_TYPE_AAAA, DNS_CLASS_IN);
 
         let response = mapper.fake_dns_response(&query, false).unwrap();
+        let fake_ip = dns_response_answer_ipv6(&response);
 
-        assert_eq!(u16::from_be_bytes([response[6], response[7]]), 0);
+        assert_eq!(u16::from_be_bytes([response[6], response[7]]), 1);
+        assert!(fake_ip.is_some());
+        assert_eq!(
+            mapper.domain_for_ipv6(fake_ip.unwrap()).as_deref(),
+            Some("www.example.com")
+        );
     }
 
     #[test]
@@ -9716,6 +9774,40 @@ mod tests {
 
     fn dns_response_id(packet: &[u8]) -> Option<u16> {
         Some(u16::from_be_bytes([*packet.first()?, *packet.get(1)?]))
+    }
+
+    fn dns_response_answer_ipv6(packet: &[u8]) -> Option<Ipv6Addr> {
+        if packet.len() < 16 {
+            return None;
+        }
+        let answer_count = u16::from_be_bytes([packet[6], packet[7]]);
+        if answer_count == 0 {
+            return None;
+        }
+        let mut offset = 12usize;
+        loop {
+            let len = *packet.get(offset)? as usize;
+            offset += 1;
+            if len == 0 {
+                break;
+            }
+            offset = offset.checked_add(len)?;
+            if offset > packet.len() {
+                return None;
+            }
+        }
+        offset = offset.checked_add(4)?;
+        if packet.get(offset)? & 0xc0 != 0xc0 {
+            return None;
+        }
+        offset = offset.checked_add(2 + 2 + 2 + 4)?;
+        let rdlen = u16::from_be_bytes([*packet.get(offset)?, *packet.get(offset + 1)?]);
+        offset += 2;
+        if rdlen != 16 {
+            return None;
+        }
+        let octets: [u8; 16] = packet.get(offset..offset + 16)?.try_into().ok()?;
+        Some(Ipv6Addr::from(octets))
     }
 
     fn dns_response_answer_ipv4(packet: &[u8]) -> Option<Ipv4Addr> {

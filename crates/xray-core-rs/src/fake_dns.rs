@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,7 @@ pub(crate) struct FakeIpMapper {
     lease_index: BTreeSet<(Instant, usize)>,
     by_domain: HashMap<Arc<str>, usize>,
     by_ipv4: HashMap<Ipv4Addr, usize>,
+    ipv6: Option<FakeIpV6Mapper>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,146 @@ struct FakeIpEntry {
     domain: Arc<str>,
     ip: Ipv4Addr,
     reusable_after: Instant,
+}
+
+#[derive(Debug)]
+struct FakeIpV6Mapper {
+    network_base: u128,
+    address_count: u128,
+    max_mappings: usize,
+    next_offset: u128,
+    entries: Vec<Option<FakeIpV6Entry>>,
+    lease_index: BTreeSet<(Instant, usize)>,
+    by_domain: HashMap<Arc<str>, usize>,
+    by_ipv6: HashMap<Ipv6Addr, usize>,
+}
+
+#[derive(Debug)]
+struct FakeIpV6Entry {
+    domain: Arc<str>,
+    ip: Ipv6Addr,
+    reusable_after: Instant,
+}
+
+impl FakeIpV6Mapper {
+    fn from_pool(pool: &xray_config::IpCidr, pool_size: u32, start: u64) -> Option<Self> {
+        let IpAddr::V6(network) = pool.network() else {
+            return None;
+        };
+        let prefix = u32::from(pool.prefix());
+        if prefix == 0 || prefix > 128 {
+            return None;
+        }
+        let address_count = 1_u128.checked_shl(128 - prefix)?;
+        if pool_size == 0 || u128::from(pool_size) > address_count {
+            return None;
+        }
+        let mask = u128::MAX << (128 - prefix);
+        let network_base = u128::from(network) & mask;
+        Some(Self {
+            network_base,
+            address_count,
+            max_mappings: usize::try_from(pool_size).ok()?,
+            next_offset: u128::from(start) % address_count,
+            entries: Vec::new(),
+            lease_index: BTreeSet::new(),
+            by_domain: HashMap::new(),
+            by_ipv6: HashMap::new(),
+        })
+    }
+
+    fn allocate(&mut self, domain: &str, ttl: u32) -> Option<Ipv6Addr> {
+        self.allocate_at(domain, Instant::now(), ttl)
+    }
+
+    fn allocate_at(&mut self, domain: &str, now: Instant, ttl: u32) -> Option<Ipv6Addr> {
+        let domain = normalize_dns_domain(domain)?;
+        let reusable_after = now.checked_add(Duration::from_secs(u64::from(ttl)))?;
+        if let Some(&slot) = self.by_domain.get(domain.as_str()) {
+            let entry = self.entries.get_mut(slot)?.as_mut()?;
+            let ip = entry.ip;
+            self.lease_index.remove(&(entry.reusable_after, slot));
+            entry.reusable_after = reusable_after;
+            self.lease_index.insert((reusable_after, slot));
+            return Some(ip);
+        }
+
+        let (slot, ip) = if self.by_domain.len() >= self.max_mappings {
+            self.remove_earliest_expired(now)?
+        } else {
+            (self.entries.len(), self.next_available()?)
+        };
+        self.insert_mapping(slot, domain, ip, reusable_after)?;
+        Some(ip)
+    }
+
+    fn next_available(&mut self) -> Option<Ipv6Addr> {
+        for _ in 0..=self.by_ipv6.len() {
+            let offset = self.next_offset;
+            self.next_offset = (self.next_offset + 1) % self.address_count;
+            let ip = Ipv6Addr::from(self.network_base.checked_add(offset)?);
+            if !self.by_ipv6.contains_key(&ip) {
+                return Some(ip);
+            }
+        }
+        None
+    }
+
+    fn insert_mapping(
+        &mut self,
+        slot: usize,
+        domain: String,
+        ip: Ipv6Addr,
+        reusable_after: Instant,
+    ) -> Option<()> {
+        let domain = Arc::<str>::from(domain);
+        let entry = FakeIpV6Entry {
+            domain: Arc::clone(&domain),
+            ip,
+            reusable_after,
+        };
+        if slot == self.entries.len() {
+            self.entries.push(Some(entry));
+        } else {
+            *self.entries.get_mut(slot)? = Some(entry);
+        }
+        self.by_domain.insert(domain, slot);
+        self.by_ipv6.insert(ip, slot);
+        self.lease_index.insert((reusable_after, slot)).then_some(())
+    }
+
+    fn remove_earliest_expired(&mut self, now: Instant) -> Option<(usize, Ipv6Addr)> {
+        let &(reusable_after, slot) = self.lease_index.first()?;
+        if reusable_after > now {
+            return None;
+        }
+        self.lease_index.remove(&(reusable_after, slot));
+        let entry = self.entries.get_mut(slot)?.take()?;
+        self.by_domain.remove(entry.domain.as_ref());
+        self.by_ipv6.remove(&entry.ip);
+        Some((slot, entry.ip))
+    }
+
+    fn lookup(&self, ip: Ipv6Addr) -> FakeIpLookup {
+        if let Some(&slot) = self.by_ipv6.get(&ip) {
+            if let Some(entry) = self.entries.get(slot).and_then(Option::as_ref) {
+                return FakeIpLookup::Mapped(Arc::clone(&entry.domain));
+            }
+        }
+        if u128::from(ip)
+            .checked_sub(self.network_base)
+            .is_some_and(|offset| offset < self.address_count)
+        {
+            FakeIpLookup::InPoolUnmapped
+        } else {
+            FakeIpLookup::Outside
+        }
+    }
+
+    fn domain_for(&self, ip: Ipv6Addr) -> Option<Arc<str>> {
+        let slot = *self.by_ipv6.get(&ip)?;
+        Some(Arc::clone(&self.entries.get(slot)?.as_ref()?.domain))
+    }
 }
 
 impl FakeIpMapper {
@@ -117,6 +258,11 @@ impl FakeIpMapper {
             return None;
         }
 
+        let ipv6 = match config.ipv6_pool.as_ref() {
+            Some(pool) => Some(FakeIpV6Mapper::from_pool(pool, config.pool_size, start)?),
+            None => None,
+        };
+
         Some(Self {
             query_strategy,
             route_probe: None,
@@ -132,6 +278,7 @@ impl FakeIpMapper {
             lease_index: BTreeSet::new(),
             by_domain: HashMap::new(),
             by_ipv4: HashMap::new(),
+            ipv6,
         })
     }
 
@@ -155,6 +302,7 @@ impl FakeIpMapper {
             DnsQueryStrategy::UseIpv6 => ipv6,
         };
         allowed
+            && (!ipv6 || self.ipv6.is_some())
             && self.route_probe.as_ref().is_none_or(|probe| {
                 let routes = probe.families();
                 if ipv6 {
@@ -203,8 +351,22 @@ impl FakeIpMapper {
         Some(ip)
     }
 
-    /// Resolves a synthetic IPv4 address back to its DNS name. Reverse lookups
-    /// deliberately do not extend the lease because they advertise no DNS TTL.
+    /// Allocates a stable synthetic IPv6 address for a normalized DNS name.
+    pub(crate) fn allocate_ipv6(&mut self, domain: &str) -> Option<Ipv6Addr> {
+        self.ipv6.as_mut()?.allocate(domain, self.ttl)
+    }
+
+    /// Resolves a synthetic IPv6 address back to its DNS name without extending its lease.
+    pub(crate) fn domain_for_ipv6(&self, ip: Ipv6Addr) -> Option<Arc<str>> {
+        self.ipv6.as_ref()?.domain_for(ip)
+    }
+
+    pub(crate) fn lookup_ipv6(&self, ip: Ipv6Addr) -> FakeIpLookup {
+        self.ipv6
+            .as_ref()
+            .map_or(FakeIpLookup::Outside, |mapper| mapper.lookup(ip))
+    }
+
     pub(crate) fn domain_for_ipv4(&mut self, ip: Ipv4Addr) -> Option<Arc<str>> {
         let slot = *self.by_ipv4.get(&ip)?;
         Some(Arc::clone(&self.entries.get(slot)?.as_ref()?.domain))
@@ -298,6 +460,13 @@ mod tests {
         DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(network), prefix).unwrap(),
+            ipv6_pool: Some(
+                IpCidr::new(
+                    IpAddr::V6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
+                    48,
+                )
+                .unwrap(),
+            ),
             pool_size,
             ttl,
         }
@@ -323,6 +492,59 @@ mod tests {
             mapper.domain_for_ipv4(first).as_deref(),
             Some("example.com")
         );
+    }
+
+    #[test]
+    fn ipv6_allocation_is_stable_and_reverse_lookup_restores_the_domain() {
+        let config = config(Ipv4Addr::new(198, 18, 0, 0), 15, 32_768, 60);
+        let mut mapper =
+            FakeIpMapper::from_config_with_start(&config, DnsQueryStrategy::UseIp, &[], 0)
+                .unwrap();
+
+        let first = mapper.allocate_ipv6("Example.COM.").unwrap();
+        let second = mapper.allocate_ipv6("example.com").unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(mapper.domain_for_ipv6(first).as_deref(), Some("example.com"));
+        assert_eq!(
+            mapper.lookup_ipv6(first),
+            FakeIpLookup::Mapped(Arc::from("example.com"))
+        );
+        assert_eq!(
+            mapper.lookup_ipv6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 9)),
+            FakeIpLookup::InPoolUnmapped
+        );
+        assert_eq!(
+            mapper.lookup_ipv6(Ipv6Addr::LOCALHOST),
+            FakeIpLookup::Outside
+        );
+    }
+
+    #[test]
+    fn ipv6_single_address_pool_obeys_ttl_before_reassignment() {
+        let config = DnsFakeIpConfig {
+            enabled: true,
+            ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 29).unwrap(),
+            ipv6_pool: Some(IpCidr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 128).unwrap()),
+            pool_size: 1,
+            ttl: 60,
+        };
+        let mut mapper =
+            FakeIpMapper::from_config_with_start(&config, DnsQueryStrategy::UseIp, &[], 0)
+                .unwrap();
+
+        let mut ipv6 = mapper.ipv6.take().unwrap();
+        let start = Instant::now();
+        let first = ipv6.allocate_at("first.example", start, 60).unwrap();
+        assert_eq!(
+            ipv6.allocate_at("second.example", start + Duration::from_secs(59), 60),
+            None
+        );
+        assert_eq!(
+            ipv6.allocate_at("second.example", start + Duration::from_secs(60), 60),
+            Some(first)
+        );
+        assert_eq!(ipv6.domain_for(first).as_deref(), Some("second.example"));
     }
 
     #[test]

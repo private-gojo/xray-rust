@@ -1100,10 +1100,75 @@ fn parses_dns_fake_ip_ipv4_pool() {
         Some(DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+            ipv6_pool: Some(
+                IpCidr::new(
+                    IpAddr::V6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
+                    48,
+                )
+                .unwrap(),
+            ),
             pool_size: 32_768,
             ttl: 120,
         })
     );
+}
+
+#[test]
+fn parses_explicit_dns_fake_ip_ipv6_pool_and_default_dual_stack_pool() {
+    let custom = r#"{
+        "dns": {
+          "queryStrategy": "UseIP",
+          "fakeIp": {
+            "enabled": true,
+            "ipv4Pool": "198.18.0.0/15",
+            "ipv6Pool": "2001:db8:1234::/48"
+          }
+        },
+        "inbounds": [],
+        "outbounds": [{ "tag": "direct", "protocol": "freedom" }]
+    }"#;
+    let parsed = parse_xray_json(custom).expect("custom IPv6 fake pool should parse");
+    let fake_ip = parsed.config.dns.fake_ip.unwrap();
+    assert_eq!(
+        fake_ip.ipv6_pool,
+        Some(
+            IpCidr::new(
+                IpAddr::V6(Ipv6Addr::new(0x2001, 0x0db8, 0x1234, 0, 0, 0, 0, 0)),
+                48,
+            )
+            .unwrap()
+        )
+    );
+
+    let ipv4_only = r#"{
+        "dns": {
+          "queryStrategy": "UseIPv4",
+          "fakeIp": {
+            "enabled": true,
+            "ipv4Pool": "198.18.0.0/15"
+          }
+        },
+        "inbounds": [],
+        "outbounds": [{ "tag": "direct", "protocol": "freedom" }]
+    }"#;
+    let parsed = parse_xray_json(ipv4_only).expect("UseIPv4 fake pool should parse");
+    assert_eq!(parsed.config.dns.fake_ip.unwrap().ipv6_pool, None);
+}
+
+#[test]
+fn rejects_an_ipv4_cidr_in_fake_ip_ipv6_pool() {
+    let raw = r#"{
+        "dns": {
+          "fakeIp": {
+            "enabled": true,
+            "ipv4Pool": "198.18.0.0/15",
+            "ipv6Pool": "198.19.0.0/16"
+          }
+        },
+        "inbounds": [],
+        "outbounds": [{ "tag": "direct", "protocol": "freedom" }]
+    }"#;
+    assert_parse_error_path(raw, "$.dns.fakeIp.ipv6Pool");
 }
 
 #[test]

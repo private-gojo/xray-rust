@@ -335,6 +335,20 @@ pub(super) fn fake_ip_usable_address_count(pool: IpCidr) -> u64 {
     usable
 }
 
+/// IPv6 has no network/broadcast address reservation; the full prefix is usable.
+/// A /0 pool is rejected because its address count cannot fit in u128.
+pub(super) fn fake_ip_usable_ipv6_address_count(pool: IpCidr) -> u128 {
+    if !matches!(pool.network(), IpAddr::V6(_))
+        || pool.prefix() == 0
+        || pool.prefix() > 128
+    {
+        return 0;
+    }
+    1_u128
+        .checked_shl(128 - u32::from(pool.prefix()))
+        .unwrap_or(0)
+}
+
 impl Parser<'_> {
     pub(super) fn parse_dns(&mut self) -> DnsConfig {
         let Some(dns) = self.root.get("dns") else {
@@ -378,7 +392,7 @@ impl Parser<'_> {
             );
         }
         DnsConfig {
-            fake_ip: self.parse_dns_fake_ip(dns),
+            fake_ip: self.parse_dns_fake_ip(dns, query_strategy),
             servers: self.parse_dns_servers(dns, query_strategy),
             hosts: self.parse_dns_hosts(dns),
             tag: self
@@ -1030,7 +1044,11 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn parse_dns_fake_ip(&mut self, dns: &Value) -> Option<DnsFakeIpConfig> {
+    pub(super) fn parse_dns_fake_ip(
+        &mut self,
+        dns: &Value,
+        query_strategy: DnsQueryStrategy,
+    ) -> Option<DnsFakeIpConfig> {
         let fake_ip = dns.get("fakeIp")?;
         let fake_ip_path = "$.dns.fakeIp";
         if !fake_ip.is_object() {
@@ -1098,9 +1116,48 @@ impl Parser<'_> {
                 .unwrap_or(DEFAULT_FAKE_IP_POOL_SIZE),
         };
 
+        let ipv6_pool_path = format!("{fake_ip_path}.ipv6Pool");
+        let ipv6_pool = match self.optional_string_at(
+            fake_ip,
+            "ipv6Pool",
+            ipv6_pool_path.clone(),
+        ) {
+            Some(raw_pool) => {
+                let pool = self.parse_ip_cidr(raw_pool, &ipv6_pool_path)?;
+                if !matches!(pool.network(), IpAddr::V6(_)) {
+                    self.error(ipv6_pool_path, "fakeIp ipv6Pool must be an IPv6 CIDR");
+                    return None;
+                }
+                Some(pool)
+            }
+            None if query_strategy != DnsQueryStrategy::UseIpv4 => Some(
+                IpCidr::new(
+                    IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0x0002, 0, 0, 0, 0, 0, 0)),
+                    48,
+                )
+                .expect("default FakeIP IPv6 pool is a CIDR"),
+            ),
+            None => None,
+        };
+        if let Some(ipv6_pool) = ipv6_pool.as_ref() {
+            let usable = fake_ip_usable_ipv6_address_count(ipv6_pool.clone());
+            if usable == 0 {
+                self.error(ipv6_pool_path, "fakeIp ipv6Pool has no usable addresses");
+                return None;
+            }
+            if u128::from(pool_size) > usable {
+                self.error(
+                    pool_size_path,
+                    format!("fakeIp poolSize exceeds the {usable} usable addresses in ipv6Pool"),
+                );
+                return None;
+            }
+        }
+
         Some(DnsFakeIpConfig {
             enabled,
             ipv4_pool: pool,
+            ipv6_pool,
             pool_size,
             ttl,
         })

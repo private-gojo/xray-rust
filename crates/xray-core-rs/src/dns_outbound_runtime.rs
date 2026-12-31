@@ -765,7 +765,7 @@ impl DnsOutboundRuntime {
     /// method, so DNS bootstrap and outbound server addresses cannot recurse
     /// through FakeDNS state.
     pub(crate) fn restore_client_target(&self, target: &Target) -> RestoredClientTarget {
-        let TargetAddr::Ip(IpAddr::V4(ip)) = target.addr else {
+        let TargetAddr::Ip(ip) = target.addr else {
             return RestoredClientTarget {
                 target: target.clone(),
                 provenance: FakeIpTargetProvenance::Outside,
@@ -777,10 +777,15 @@ impl DnsOutboundRuntime {
                 provenance: FakeIpTargetProvenance::Outside,
             };
         };
-        let lookup = mapper
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .lookup_ipv4(ip);
+        let lookup = {
+            let mut mapper = mapper
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match ip {
+                IpAddr::V4(ip) => mapper.lookup_ipv4(ip),
+                IpAddr::V6(ip) => mapper.lookup_ipv6(ip),
+            }
+        };
         match lookup {
             FakeIpLookup::Mapped(domain) => RestoredClientTarget {
                 target: Target::new(
@@ -941,7 +946,13 @@ impl DnsOutboundRuntime {
                     ttl: mapper.ttl(),
                 },
             )),
-            DNS_TYPE_AAAA => Some(HijackResolution::NoData),
+            DNS_TYPE_AAAA => Some(mapper.allocate_ipv6(&fake_domain).map_or(
+                HijackResolution::ServerFailure,
+                |address| HijackResolution::Answers {
+                    addresses: vec![IpAddr::V6(address)],
+                    ttl: mapper.ttl(),
+                },
+            )),
             _ => Some(HijackResolution::ServerFailure),
         }
     }
@@ -1413,6 +1424,13 @@ mod tests {
         let config = DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 29).unwrap(),
+            ipv6_pool: Some(
+                IpCidr::new(
+                    IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
+                    48,
+                )
+                .unwrap(),
+            ),
             pool_size: 1,
             ttl: 60,
         };
@@ -1546,6 +1564,13 @@ mod tests {
             let config = DnsFakeIpConfig {
                 enabled: true,
                 ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 29).unwrap(),
+                ipv6_pool: Some(
+                    IpCidr::new(
+                        IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
+                        48,
+                    )
+                    .unwrap(),
+                ),
                 pool_size: 1,
                 ttl: 60,
             };
@@ -1559,6 +1584,56 @@ mod tests {
         assert_eq!(response[3] & 0x0f, 0, "NOERROR");
         assert_eq!(u16::from_be_bytes([response[6], response[7]]), 0);
         assert_eq!(mapper.lock().unwrap().mapping_count(), 0);
+
+        let aaaa_response = hijack_reply(
+            &runtime,
+            query_with_flags_and_type(0x2303, "routed-v6.example", 0x0100, DNS_TYPE_AAAA),
+        )
+        .await;
+        assert_eq!(u16::from_be_bytes([aaaa_response[6], aaaa_response[7]]), 1);
+    }
+
+    #[tokio::test]
+    async fn fake_ip_hijack_answers_aaaa_and_restores_the_ipv6_target() {
+        let (runtime, mapper) = test_runtime_with_fake_ip();
+        let response = hijack_reply(
+            &runtime,
+            query_with_flags_and_type(0x2302, "ipv6.example", 0x0100, DNS_TYPE_AAAA),
+        )
+        .await;
+
+        assert_eq!(u16::from_be_bytes([response[6], response[7]]), 1);
+        assert_eq!(
+            u16::from_be_bytes([
+                response[response.len() - 26],
+                response[response.len() - 25],
+            ]),
+            DNS_TYPE_AAAA
+        );
+        assert_eq!(
+            u16::from_be_bytes([
+                response[response.len() - 18],
+                response[response.len() - 17],
+            ]),
+            16
+        );
+        let octets: [u8; 16] = response[response.len() - 16..].try_into().unwrap();
+        let ip = std::net::Ipv6Addr::from(octets);
+        assert_eq!(
+            mapper.lock().unwrap().domain_for_ipv6(ip).as_deref(),
+            Some("ipv6.example")
+        );
+
+        let restored = runtime.restore_client_target(&Target::new(
+            TargetAddr::Ip(IpAddr::V6(ip)),
+            443,
+            RoutingNetwork::Udp,
+        ));
+        assert_eq!(restored.provenance, FakeIpTargetProvenance::Mapped);
+        assert_eq!(
+            restored.target.addr,
+            TargetAddr::Domain("ipv6.example".to_owned())
+        );
     }
 
     #[tokio::test]
