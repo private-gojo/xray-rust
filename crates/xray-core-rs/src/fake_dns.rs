@@ -149,7 +149,9 @@ impl FakeIpV6Mapper {
         }
         self.by_domain.insert(domain, slot);
         self.by_ipv6.insert(ip, slot);
-        self.lease_index.insert((reusable_after, slot)).then_some(())
+        self.lease_index
+            .insert((reusable_after, slot))
+            .then_some(())
     }
 
     fn remove_earliest_expired(&mut self, now: Instant) -> Option<(usize, Ipv6Addr)> {
@@ -461,11 +463,7 @@ mod tests {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(network), prefix).unwrap(),
             ipv6_pool: Some(
-                IpCidr::new(
-                    IpAddr::V6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
-                    48,
-                )
-                .unwrap(),
+                IpCidr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)), 48).unwrap(),
             ),
             pool_size,
             ttl,
@@ -498,14 +496,16 @@ mod tests {
     fn ipv6_allocation_is_stable_and_reverse_lookup_restores_the_domain() {
         let config = config(Ipv4Addr::new(198, 18, 0, 0), 15, 32_768, 60);
         let mut mapper =
-            FakeIpMapper::from_config_with_start(&config, DnsQueryStrategy::UseIp, &[], 0)
-                .unwrap();
+            FakeIpMapper::from_config_with_start(&config, DnsQueryStrategy::UseIp, &[], 0).unwrap();
 
         let first = mapper.allocate_ipv6("Example.COM.").unwrap();
         let second = mapper.allocate_ipv6("example.com").unwrap();
 
         assert_eq!(first, second);
-        assert_eq!(mapper.domain_for_ipv6(first).as_deref(), Some("example.com"));
+        assert_eq!(
+            mapper.domain_for_ipv6(first).as_deref(),
+            Some("example.com")
+        );
         assert_eq!(
             mapper.lookup_ipv6(first),
             FakeIpLookup::Mapped(Arc::from("example.com"))

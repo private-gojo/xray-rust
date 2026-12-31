@@ -1604,17 +1604,11 @@ mod tests {
 
         assert_eq!(u16::from_be_bytes([response[6], response[7]]), 1);
         assert_eq!(
-            u16::from_be_bytes([
-                response[response.len() - 26],
-                response[response.len() - 25],
-            ]),
+            u16::from_be_bytes([response[response.len() - 26], response[response.len() - 25],]),
             DNS_TYPE_AAAA
         );
         assert_eq!(
-            u16::from_be_bytes([
-                response[response.len() - 18],
-                response[response.len() - 17],
-            ]),
+            u16::from_be_bytes([response[response.len() - 18], response[response.len() - 17],]),
             16
         );
         let octets: [u8; 16] = response[response.len() - 16..].try_into().unwrap();

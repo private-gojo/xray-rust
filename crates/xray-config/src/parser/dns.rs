@@ -338,10 +338,7 @@ pub(super) fn fake_ip_usable_address_count(pool: IpCidr) -> u64 {
 /// IPv6 has no network/broadcast address reservation; the full prefix is usable.
 /// A /0 pool is rejected because its address count cannot fit in u128.
 pub(super) fn fake_ip_usable_ipv6_address_count(pool: IpCidr) -> u128 {
-    if !matches!(pool.network(), IpAddr::V6(_))
-        || pool.prefix() == 0
-        || pool.prefix() > 128
-    {
+    if !matches!(pool.network(), IpAddr::V6(_)) || pool.prefix() == 0 || pool.prefix() > 128 {
         return 0;
     }
     1_u128
@@ -1117,11 +1114,7 @@ impl Parser<'_> {
         };
 
         let ipv6_pool_path = format!("{fake_ip_path}.ipv6Pool");
-        let ipv6_pool = match self.optional_string_at(
-            fake_ip,
-            "ipv6Pool",
-            ipv6_pool_path.clone(),
-        ) {
+        let ipv6_pool = match self.optional_string_at(fake_ip, "ipv6Pool", ipv6_pool_path.clone()) {
             Some(raw_pool) => {
                 let pool = self.parse_ip_cidr(raw_pool, &ipv6_pool_path)?;
                 if !matches!(pool.network(), IpAddr::V6(_)) {
