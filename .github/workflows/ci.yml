@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/dual-stack-fakedns-v0.10.0]
     tags: ["v*"]
   workflow_dispatch:
   schedule:
