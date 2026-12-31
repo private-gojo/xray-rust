@@ -181,7 +181,6 @@ impl FakeIpV6Mapper {
             FakeIpLookup::Outside
         }
     }
-
 }
 
 impl FakeIpMapper {
