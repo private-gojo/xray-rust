@@ -6218,6 +6218,13 @@ mod tests {
             enabled: true,
             ipv4_pool: xray_config::IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15)
                 .unwrap(),
+            ipv6_pool: Some(
+                xray_config::IpCidr::new(
+                    IpAddr::V6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0)),
+                    48,
+                )
+                .unwrap(),
+            ),
             pool_size: 32_768,
             ttl: 60,
         };
