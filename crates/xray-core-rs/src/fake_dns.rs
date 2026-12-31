@@ -530,8 +530,7 @@ mod tests {
             ttl: 60,
         };
         let mut mapper =
-            FakeIpMapper::from_config_with_start(&config, DnsQueryStrategy::UseIp, &[], 0)
-                .unwrap();
+            FakeIpMapper::from_config_with_start(&config, DnsQueryStrategy::UseIp, &[], 0).unwrap();
 
         let mut ipv6 = mapper.ipv6.take().unwrap();
         let start = Instant::now();
