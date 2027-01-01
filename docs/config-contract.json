@@ -641,11 +641,12 @@
       "fields": [
         "enabled",
         "ipv4Pool",
+        "ipv6Pool",
         "poolSize",
         "ttl"
       ],
       "id": "FAKE_IP",
-      "notes": "IPv4 only. Positive poolSize must fit the usable pool after reserved addresses; ttl is positive."
+      "notes": "ipv4Pool is IPv4 and optional ipv6Pool is IPv6. Positive poolSize must fit the usable capacity of each configured pool after reserved addresses; ttl is positive."
     },
     {
       "context": "streamSettings.finalmask",

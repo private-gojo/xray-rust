@@ -1133,7 +1133,7 @@ impl Parser<'_> {
             None => None,
         };
         if let Some(ipv6_pool) = ipv6_pool.as_ref() {
-            let usable = fake_ip_usable_ipv6_address_count(ipv6_pool.clone());
+            let usable = fake_ip_usable_ipv6_address_count(*ipv6_pool);
             if usable == 0 {
                 self.error(ipv6_pool_path, "fakeIp ipv6Pool has no usable addresses");
                 return None;

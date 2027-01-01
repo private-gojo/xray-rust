@@ -1443,7 +1443,7 @@
       "errorPath": "$.dns.fakeIp.ipv6Pool",
       "base": "dns-policy",
       "set": {
-        "/dns/fakeIp/ipv6Pool": "2001:db8::/64"
+        "/dns/fakeIp/ipv6Pool": "198.18.0.0/16"
       }
     },
     {
