@@ -693,6 +693,9 @@ replace_once(
         let ip = stopped
             .allocate_ipv6_at("carried-v6.example", start)
             .unwrap();
+        stopped
+            .allocate_ipv6_at("carried-v6-second.example", start + Duration::from_secs(10))
+            .unwrap();
         let mut started = FakeIpMapper::from_config_with_starts(
             &config,
             DnsQueryStrategy::UseIp,
@@ -702,7 +705,7 @@ replace_once(
         )
         .unwrap();
 
-        assert_eq!(started.restore(stopped.snapshot(), start + Duration::from_secs(30)), 1);
+        assert_eq!(started.restore(stopped.snapshot(), start + Duration::from_secs(30)), 2);
         assert_eq!(
             started.domain_for_ipv6(ip).as_deref(),
             Some("carried-v6.example")
