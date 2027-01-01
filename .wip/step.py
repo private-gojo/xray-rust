@@ -189,9 +189,9 @@ for p in Path("crates").rglob("*.rs"):
         if not is_declaration:
             literal_count += 1
             if "ipv6_pool" not in block:
-                match = re.search(r"(?m)^(\s*)ipv4_pool\s*:[^\n]*\n", block)
+                match = re.search(r"(?m)^(\s*)pool_size\s*[:,]", block)
                 if match:
-                    insertion = match.end()
+                    insertion = match.start()
                     indent = match.group(1)
                 else:
                     match = re.search(r"(?m)^(\s*)\.\.[^\n]*\n", block)
