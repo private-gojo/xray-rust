@@ -88,8 +88,8 @@ replace_once(
     """        Self::from_config_with_start(config, query_strategy, reserved_ipv4, rand::random())
     }
 
-    /// Same as [\`Self::from_config\`], with allocation starting at
-    /// \`start % allocatable addresses\` past the first allocatable address.
+    /// Same as [`Self::from_config`], with allocation starting at
+    /// `start % allocatable addresses` past the first allocatable address.
     pub(crate) fn from_config_with_start(
         config: &DnsFakeIpConfig,
         query_strategy: DnsQueryStrategy,
