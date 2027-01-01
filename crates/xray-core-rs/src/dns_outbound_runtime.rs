@@ -1679,7 +1679,9 @@ mod tests {
             .unwrap()
             .allocate_ipv6("mapped-v6.example")
             .unwrap();
-        let unmapped_ip = Ipv6Addr::from(u128::from(mapped_ip) + 1);
+        // /126 pool (offsets 1..=3) with a random start: stay inside the pool.
+        let unmapped_offset = if mapped_ip.segments()[7] == 1 { 2 } else { 1 };
+        let unmapped_ip = Ipv6Addr::new(0x2001, 0xdb8, 1, 0, 0, 0, 0, unmapped_offset);
         let outside_ip = Ipv6Addr::new(0x2001, 0xdb8, 0xffff, 0, 0, 0, 0, 1);
 
         for network in [RoutingNetwork::Tcp, RoutingNetwork::Udp] {
