@@ -121,6 +121,7 @@ async fn use_system_gives_no_fake_ip_without_an_ipv4_route() {
             enabled: true,
             ipv4_pool: xray_config::IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15)
                 .unwrap(),
+            ipv6_pool: None,
             pool_size: 1024,
             ttl: 60,
         });

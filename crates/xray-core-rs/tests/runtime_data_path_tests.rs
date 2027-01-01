@@ -705,6 +705,7 @@ fn runtime_tun_config_with_fake_ip_route_only_http_sniffing(unused_proxy_port: u
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -753,6 +754,7 @@ fn runtime_tun_config_with_fake_ip_quic_sniffing_routed_to_dns_outbound() -> Cor
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -769,6 +771,7 @@ fn runtime_tun_config_with_fake_ip_domain_routed_freedom_outbound(
         fake_ip: Some(DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+            ipv6_pool: None,
             pool_size: 32_768,
             ttl: 60,
         }),
@@ -784,6 +787,7 @@ fn runtime_tun_config_with_mobile_fake_dns_freedom(dns_server: SocketAddr) -> Co
         fake_ip: Some(DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+            ipv6_pool: None,
             pool_size: 32_768,
             ttl: 60,
         }),
@@ -838,6 +842,7 @@ fn runtime_tun_config_with_fake_ip_ip_if_non_match_routed_freedom_outbound(
         fake_ip: Some(DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+            ipv6_pool: None,
             pool_size: 32_768,
             ttl: 60,
         }),
@@ -6369,6 +6374,7 @@ async fn run_tun_fake_dns_static_only_vless_remote_resolution_scenario() {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -7234,6 +7240,7 @@ async fn run_core_wide_fake_dns_socks_to_http_scenario() {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: fake_ip_pool,
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -7353,6 +7360,7 @@ async fn run_tun_dns_outbound_fake_ip_domain_scenario(strategy: RoutingDomainStr
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -7434,6 +7442,7 @@ async fn run_tun_dns_outbound_tcp_fake_ip_domain_scenario(strategy: RoutingDomai
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -10109,6 +10118,7 @@ async fn run_tun_fake_dns_tcp_scenario(dns_destination: Ipv4Addr) {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -10703,6 +10713,7 @@ async fn run_socks_mapped_fake_ip_http_sniffing_precedence_scenario() {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });
@@ -10756,6 +10767,7 @@ async fn run_socks_in_pool_unmapped_route_only_http_sniffing_scenario() {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+        ipv6_pool: None,
         pool_size: 32_768,
         ttl: 60,
     });

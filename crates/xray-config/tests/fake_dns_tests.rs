@@ -36,6 +36,7 @@ fn fake_ip(pool: &str, prefix: u8, pool_size: u32) -> DnsFakeIpConfig {
     DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(pool.parse().unwrap(), prefix).unwrap(),
+        ipv6_pool: None,
         pool_size,
         ttl: 60,
     }
@@ -396,6 +397,7 @@ fn unused_pools_and_explicit_fake_ip_win_with_warnings() {
         parsed.config.dns.fake_ip,
         Some(DnsFakeIpConfig {
             ttl: 30,
+            ipv6_pool: None,
             ..fake_ip("198.20.0.0", 16, 200)
         })
     );
@@ -442,4 +444,46 @@ fn malformed_pools_fail_as_xray_core_fails_them() {
     // A fakedns entry is checked as an object server is.
     let raw = profile(json!({"dns": {"servers": [{"address": "fakedns", "pool": "x"}]}}));
     assert_eq!(error_paths(&raw), ["$.dns.servers[0].pool"]);
+}
+
+#[test]
+fn optional_ipv6_fake_ip_pool_is_parsed_and_validated() {
+    let parsed = parse(&profile(json!({"dns": {
+        "fakeIp": {
+            "enabled": true,
+            "ipv4Pool": "198.18.0.0/15",
+            "ipv6Pool": "2001:db8::/64",
+            "poolSize": 1024
+        }
+    }})));
+    let fake_ip = parsed.config.dns.fake_ip.expect("fake IP enabled");
+    assert_eq!(
+        fake_ip.ipv6_pool,
+        Some(IpCidr::new("2001:db8::".parse().unwrap(), 64).unwrap())
+    );
+
+    let absent = parse(&profile(json!({"dns": {
+        "fakeIp": {"enabled": true, "ipv4Pool": "198.18.0.0/15"}
+    }})));
+    assert_eq!(absent.config.dns.fake_ip.unwrap().ipv6_pool, None);
+
+    for (ipv6_pool, pool_size) in [
+        ("198.18.0.0/16", 1024),
+        ("2001:db8::/128", 1),
+        ("2001:db8::/127", 2),
+    ] {
+        let raw = profile(json!({"dns": {
+            "fakeIp": {
+                "enabled": true,
+                "ipv4Pool": "198.18.0.0/15",
+                "ipv6Pool": ipv6_pool,
+                "poolSize": pool_size
+            }
+        }}));
+        assert_eq!(
+            error_paths(&raw),
+            ["$.dns.fakeIp.ipv6Pool"],
+            "ipv6Pool={ipv6_pool}, poolSize={pool_size}"
+        );
+    }
 }

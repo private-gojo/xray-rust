@@ -200,6 +200,7 @@ fn core_rejects_programmatic_fake_ip_pool_with_only_reserved_addresses() {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 30).unwrap(),
+        ipv6_pool: None,
         pool_size: 1,
         ttl: 60,
     });
@@ -216,6 +217,7 @@ fn core_rejects_programmatic_fake_ip_with_zero_ttl() {
     config.dns.fake_ip = Some(DnsFakeIpConfig {
         enabled: true,
         ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 19, 0, 0)), 16).unwrap(),
+        ipv6_pool: None,
         pool_size: 1024,
         ttl: 0,
     });

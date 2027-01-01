@@ -57,6 +57,7 @@ async fn start_blackhole_core(tun_sniffing: bool) -> (Core, Arc<CountingSocketPr
         config.dns.fake_ip = Some(DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15).unwrap(),
+            ipv6_pool: None,
             pool_size: 32_768,
             ttl: 60,
         });

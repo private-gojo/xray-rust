@@ -832,6 +832,30 @@ impl FakeIpMapper {
                 Err(crate::fake_dns::FakeIpv4Error::NoData) => (None, DNS_RCODE_NOERROR),
                 Err(crate::fake_dns::FakeIpv4Error::Unavailable) => (None, DNS_RCODE_SERVFAIL),
             };
+            return Some(build_dns_response(
+                query,
+                &question,
+                ip.map(IpAddr::V4),
+                self.ttl(),
+                rcode,
+            ));
+        }
+
+        if question.qtype == DNS_TYPE_AAAA && question.qclass == DNS_CLASS_IN {
+            if !self.answers(true) {
+                return Some(build_dns_response(
+                    query,
+                    &question,
+                    None,
+                    self.ttl(),
+                    DNS_RCODE_NOERROR,
+                ));
+            }
+            let (ip, rcode) = match self.answer_ipv6(&question.domain) {
+                Ok(ip) => (Some(IpAddr::V6(ip)), DNS_RCODE_NOERROR),
+                Err(crate::fake_dns::FakeIpv6Error::NoData) => (None, DNS_RCODE_NOERROR),
+                Err(crate::fake_dns::FakeIpv6Error::Unavailable) => (None, DNS_RCODE_SERVFAIL),
+            };
             return Some(build_dns_response(query, &question, ip, self.ttl(), rcode));
         }
 
@@ -3159,15 +3183,24 @@ fn parse_dns_question(packet: &[u8]) -> Option<DnsQuestion> {
 fn build_dns_response(
     query: &[u8],
     question: &DnsQuestion,
-    answer: Option<Ipv4Addr>,
+    answer: Option<IpAddr>,
     ttl: u32,
     rcode: u16,
 ) -> Bytes {
-    let has_answer =
-        rcode == DNS_RCODE_NOERROR && answer.is_some() && question.qclass == DNS_CLASS_IN;
+    let has_answer = rcode == DNS_RCODE_NOERROR
+        && matches!(
+            (question.qtype, answer),
+            (DNS_TYPE_A, Some(IpAddr::V4(_))) | (DNS_TYPE_AAAA, Some(IpAddr::V6(_)))
+        )
+        && question.qclass == DNS_CLASS_IN;
     let request_flags = u16::from_be_bytes([query[2], query[3]]);
     let response_flags = 0x8000 | (request_flags & 0x0100) | 0x0080 | (rcode & 0x000f);
-    let mut response = Vec::with_capacity(question.question_end + 16);
+    let answer_len = match answer {
+        Some(IpAddr::V4(_)) => 4,
+        Some(IpAddr::V6(_)) => 16,
+        None => 0,
+    };
+    let mut response = Vec::with_capacity(question.question_end + 12 + answer_len);
     response.extend_from_slice(&query[0..2]);
     response.extend_from_slice(&response_flags.to_be_bytes());
     response.extend_from_slice(&1_u16.to_be_bytes());
@@ -3178,11 +3211,19 @@ fn build_dns_response(
 
     if let Some(ip) = answer.filter(|_| has_answer) {
         response.extend_from_slice(&[0xc0, 0x0c]);
-        response.extend_from_slice(&DNS_TYPE_A.to_be_bytes());
+        response.extend_from_slice(&question.qtype.to_be_bytes());
         response.extend_from_slice(&DNS_CLASS_IN.to_be_bytes());
         response.extend_from_slice(&ttl.to_be_bytes());
-        response.extend_from_slice(&4_u16.to_be_bytes());
-        response.extend_from_slice(&ip.octets());
+        match ip {
+            IpAddr::V4(address) => {
+                response.extend_from_slice(&4_u16.to_be_bytes());
+                response.extend_from_slice(&address.octets());
+            }
+            IpAddr::V6(address) => {
+                response.extend_from_slice(&16_u16.to_be_bytes());
+                response.extend_from_slice(&address.octets());
+            }
+        }
     }
 
     Bytes::from(response)
@@ -8148,6 +8189,7 @@ mod tests {
         let config = xray_config::DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: xray_config::IpCidr::new(IpAddr::V4(network), prefix).unwrap(),
+            ipv6_pool: None,
             pool_size,
             ttl,
         };
@@ -12875,6 +12917,49 @@ mod tests {
         assert_eq!(u16::from_be_bytes([response[2], response[3]]), 0x8180);
         assert_eq!(u16::from_be_bytes([response[6], response[7]]), 0);
         assert_eq!(mapper.mapping_count(), 0);
+    }
+
+    #[test]
+    fn fake_dns_response_answers_aaaa_with_a_16_byte_ipv6_fake_ip() {
+        let config = xray_config::DnsFakeIpConfig {
+            enabled: true,
+            ipv4_pool: xray_config::IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 15)
+                .unwrap(),
+            ipv6_pool: Some(
+                xray_config::IpCidr::new(
+                    IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 2, 0, 0, 0, 0, 0)),
+                    126,
+                )
+                .unwrap(),
+            ),
+            pool_size: 2,
+            ttl: 120,
+        };
+        let mut mapper =
+            FakeIpMapper::from_config(&config, ConfigDnsQueryStrategy::UseIp, &[]).unwrap();
+        let query = build_dns_query(0x120a, "www.example.com", DNS_TYPE_AAAA, DNS_CLASS_IN);
+        let question = parse_dns_question(&query).unwrap();
+
+        let response = mapper.fake_dns_response(&query, false).unwrap();
+        let answer_start = question.question_end;
+        let address = Ipv6Addr::from(
+            <[u8; 16]>::try_from(&response[answer_start + 12..answer_start + 28]).unwrap(),
+        );
+
+        assert_eq!(dns_response_id(&response), Some(0x120a));
+        assert_eq!(u16::from_be_bytes([response[6], response[7]]), 1);
+        assert_eq!(
+            u16::from_be_bytes([response[answer_start + 2], response[answer_start + 3]]),
+            DNS_TYPE_AAAA
+        );
+        assert_eq!(
+            u16::from_be_bytes([response[answer_start + 10], response[answer_start + 11]]),
+            16
+        );
+        assert_eq!(
+            mapper.domain_for_ipv6(address).as_deref(),
+            Some("www.example.com")
+        );
     }
 
     #[test]
