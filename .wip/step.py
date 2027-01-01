@@ -826,5 +826,41 @@ replace_once(
     "IPv6 allocator regression tests",
 )
 
+replace_once(
+    """mod tests {
+    use super::*;
+    use xray_config::IpCidr;
+""",
+    """mod tests {
+    use super::*;
+    use xray_config::IpCidr;
+    use xray_transport::RouteFamilies;
+""",
+    "test route family import",
+)
+
+replace_once(
+    "    ipv6_next_offset: u128,",
+    "    #[allow(dead_code)]\n    ipv6_next_offset: u128,",
+    "IPv6 allocator pending integration field",
+)
+
+replace_once(
+    "pub(crate) enum FakeIpv6Error {",
+    "#[allow(dead_code)]\npub(crate) enum FakeIpv6Error {",
+    "IPv6 error pending integration",
+)
+
+for signature, label in [
+    ("    pub(crate) fn from_config_with_start(", "test-only deterministic constructor"),
+    ("    pub(crate) fn allocate_ipv6(", "IPv6 allocator pending integration"),
+    ("    fn allocate_ipv6_at(", "IPv6 TTL allocator pending integration"),
+    ("    pub(crate) fn answer_ipv6(", "AAAA answer pending integration"),
+    ("    pub(crate) fn domain_for_ipv6(", "IPv6 reverse lookup pending integration"),
+    ("    fn next_available_ipv6(", "IPv6 pool scan pending integration"),
+]:
+    attribute = "#[cfg(test)]\n" if "from_config_with_start" in signature else "#[allow(dead_code)]\n"
+    replace_once(signature, attribute + signature, label)
+
 path.write_text(source)
 print("STEP 2: updated fake_dns.rs with IPv6 leases, carry-over, and tests")
