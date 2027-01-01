@@ -1,0 +1,25 @@
+name: wip-apply
+on:
+  push:
+    branches: [wip/dualstack-0.13]
+    paths: [.wip/step.py]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show && rustup component add rustfmt
+      - run: python3 .wip/step.py
+      - run: cargo fmt --all
+      - run: cargo run --locked -p xray-config --example config_contract > docs/config-contract.json
+      - run: cargo check --locked --workspace --all-targets
+      - run: cargo test --locked -p xray-config -p xray-core-rs --no-fail-fast
+      - run: |
+          git config user.name wip-bot
+          git config user.email wip-bot@users.noreply.github.com
+          git rm -q .wip/step.py
+          git add -A
+          git commit -m "wip: apply dual-stack step"
+          git push
