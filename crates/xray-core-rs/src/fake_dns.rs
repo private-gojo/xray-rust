@@ -534,6 +534,18 @@ impl FakeIpMapper {
         }
     }
 
+    /// Classifies a client-supplied IPv6 address without extending its lease.
+    pub(crate) fn lookup_ipv6(&self, ip: Ipv6Addr) -> FakeIpLookup {
+        if let Some(domain) = self.domain_for_ipv6(ip) {
+            return FakeIpLookup::Mapped(domain);
+        }
+        if self.contains_ipv6(ip) {
+            FakeIpLookup::InPoolUnmapped
+        } else {
+            FakeIpLookup::Outside
+        }
+    }
+
     fn contains_ipv4(&self, ip: Ipv4Addr) -> bool {
         u32::from(ip)
             .checked_sub(self.network_base)
