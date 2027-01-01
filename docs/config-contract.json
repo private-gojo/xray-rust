@@ -646,7 +646,7 @@
         "ttl"
       ],
       "id": "FAKE_IP",
-      "notes": "ipv4Pool is IPv4 and optional ipv6Pool is IPv6. Positive poolSize must fit the usable capacity of each configured pool after reserved addresses; ttl is positive."
+      "notes": "ipv4Pool is required. ipv6Pool is optional; when absent it defaults to 2001:2::/48 unless queryStrategy is UseIPv4. poolSize is the per-family mapping limit and must fit both pools; ttl is positive."
     },
     {
       "context": "streamSettings.finalmask",
