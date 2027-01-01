@@ -8148,6 +8148,7 @@ mod tests {
         let config = xray_config::DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: xray_config::IpCidr::new(IpAddr::V4(network), prefix).unwrap(),
+            ipv6_pool: None,
             pool_size,
             ttl,
         };

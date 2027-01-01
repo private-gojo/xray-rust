@@ -673,11 +673,12 @@
       "fields": [
         "enabled",
         "ipv4Pool",
+        "ipv6Pool",
         "poolSize",
         "ttl"
       ],
       "id": "FAKE_IP",
-      "notes": "IPv4 only. Positive poolSize must fit the usable pool after reserved addresses; ttl is positive."
+      "notes": "ipv4Pool is required; ipv6Pool is optional and enables AAAA FakeDNS only when configured. Positive poolSize must fit the usable pool for each enabled family; ttl is positive."
     },
     {
       "context": "streamSettings.finalmask",

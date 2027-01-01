@@ -371,6 +371,21 @@ pub(super) fn fake_ip_usable_address_count(pool: IpCidr) -> u64 {
     usable
 }
 
+pub(super) fn fake_ip_usable_ipv6_address_count(pool: IpCidr) -> u128 {
+    if !matches!(pool.network(), IpAddr::V6(_)) {
+        return 0;
+    }
+
+    // The network address is never leased. Saturate the /0 count because
+    // 2^128 itself cannot be represented by u128.
+    let host_bits = u32::from(128 - pool.prefix());
+    if host_bits == 128 {
+        u128::MAX
+    } else {
+        (1_u128 << host_bits).saturating_sub(1)
+    }
+}
+
 /// Xray-core's root `fakeDns`: one pool object or an array of them.
 struct RootFakeDns {
     path: String,
@@ -850,6 +865,7 @@ impl Parser<'_> {
         Some(DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: pool,
+            ipv6_pool: None,
             pool_size,
             ttl: XRAY_FAKE_DNS_TTL,
         })
@@ -1589,9 +1605,38 @@ impl Parser<'_> {
                 .unwrap_or(DEFAULT_FAKE_IP_POOL_SIZE),
         };
 
+        let ipv6_pool_path = format!("{fake_ip_path}.ipv6Pool");
+        let ipv6_pool = match self.optional_string_at(fake_ip, "ipv6Pool", ipv6_pool_path.clone()) {
+            Some(raw_ipv6_pool) => {
+                let ipv6_pool = self.parse_ip_cidr(raw_ipv6_pool, &ipv6_pool_path)?;
+                if !matches!(ipv6_pool.network(), IpAddr::V6(_)) {
+                    self.error(&ipv6_pool_path, "fakeIp ipv6Pool must be an IPv6 CIDR");
+                    return None;
+                }
+
+                let usable = fake_ip_usable_ipv6_address_count(ipv6_pool);
+                if usable == 0 {
+                    self.error(&ipv6_pool_path, "fakeIp ipv6Pool has no usable addresses");
+                    return None;
+                }
+                if u128::from(pool_size) > usable {
+                    self.error(
+                        &ipv6_pool_path,
+                        format!(
+                            "fakeIp poolSize exceeds the {usable} usable addresses in ipv6Pool"
+                        ),
+                    );
+                    return None;
+                }
+                Some(ipv6_pool)
+            }
+            None => None,
+        };
+
         Some(DnsFakeIpConfig {
             enabled,
             ipv4_pool: pool,
+            ipv6_pool,
             pool_size,
             ttl,
         })

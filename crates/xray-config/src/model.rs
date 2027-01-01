@@ -439,6 +439,7 @@ impl DnsServerConfig {
 pub struct DnsFakeIpConfig {
     pub enabled: bool,
     pub ipv4_pool: IpCidr,
+    pub ipv6_pool: Option<IpCidr>,
     pub pool_size: u32,
     pub ttl: u32,
 }

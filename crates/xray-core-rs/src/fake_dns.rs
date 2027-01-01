@@ -601,6 +601,7 @@ mod tests {
         DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(network), prefix).unwrap(),
+            ipv6_pool: None,
             pool_size,
             ttl,
         }

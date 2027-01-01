@@ -1518,6 +1518,7 @@ mod tests {
         let config = DnsFakeIpConfig {
             enabled: true,
             ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 29).unwrap(),
+            ipv6_pool: None,
             pool_size: 1,
             ttl: 60,
         };
@@ -1652,6 +1653,7 @@ mod tests {
             let config = DnsFakeIpConfig {
                 enabled: true,
                 ipv4_pool: IpCidr::new(IpAddr::V4(Ipv4Addr::new(198, 18, 0, 0)), 29).unwrap(),
+                ipv6_pool: None,
                 pool_size: 1,
                 ttl: 60,
             };
