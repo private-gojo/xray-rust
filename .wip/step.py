@@ -52,8 +52,13 @@ patch("crates/xray-core-rs/src/fake_dns.rs", [
 patch("crates/xray-core-rs/src/dns_outbound_runtime.rs", [
     (
         "use std::net::{IpAddr, SocketAddr};",
-        "use std::net::{IpAddr, Ipv6Addr, SocketAddr};",
-        "IPv6 import",
+        "use std::net::{IpAddr, SocketAddr};",
+        "keep IPv6 test-only import out of production",
+    ),
+    (
+        "    use std::net::Ipv4Addr;",
+        "    use std::net::{Ipv4Addr, Ipv6Addr};",
+        "IPv6 test import",
     ),
     (
         """    /// Restores a client-supplied fake IPv4 target before sniffing, routing,
