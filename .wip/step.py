@@ -722,7 +722,7 @@ replace_once(
             Ipv4Addr::new(192, 0, 2, 0),
             29,
             Ipv6Addr::new(0x2001, 0xdb8, 6, 0, 0, 0, 0, 0),
-            126,
+            125,
             4,
             60,
         );
@@ -742,7 +742,7 @@ replace_once(
             Ipv4Addr::new(192, 0, 2, 0),
             29,
             Ipv6Addr::new(0x2001, 0xdb8, 7, 0, 0, 0, 0, 0),
-            126,
+            125,
             4,
             60,
         );
@@ -760,7 +760,7 @@ replace_once(
             Ipv4Addr::new(198, 20, 0, 0),
             29,
             Ipv6Addr::new(0x2001, 0xdb8, 6, 0, 0, 0, 0, 0),
-            126,
+            125,
             4,
             60,
         );
