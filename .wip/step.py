@@ -152,7 +152,7 @@ s = read(p)
 s = replace_exact(
     s,
     '    FAKE_IP: ("$.dns.fakeIp",\n        ["enabled", "ipv4Pool", "poolSize", "ttl"],\n        "IPv4 only. Positive poolSize must fit the usable pool after reserved addresses; ttl is positive."),',
-    '    FAKE_IP: ("$.dns.fakeIp",\n        ["enabled", "ipv4Pool", "ipv6Pool", "poolSize", "ttl"],\n        "ipv4Pool is required; ipv6Pool is optional and enables AAAA FakeDNS only when configured. Positive poolSize must fit each enabled family\\'s usable pool; ttl is positive."),',
+    '    FAKE_IP: ("$.dns.fakeIp",\n        ["enabled", "ipv4Pool", "ipv6Pool", "poolSize", "ttl"],\n        "ipv4Pool is required; ipv6Pool is optional and enables AAAA FakeDNS only when configured. Positive poolSize must fit the usable pool for each enabled family; ttl is positive."),',
     1,
     "FAKE_IP surface",
 )
@@ -267,7 +267,6 @@ fn optional_ipv6_fake_ip_pool_is_parsed_and_validated() {
     }
 }
 '''
-s = replace_exact(s, "\n", "\n", 1, "fake_dns_tests sanity")
 assert "fn optional_ipv6_fake_ip_pool_is_parsed_and_validated()" not in s
 s += test
 write(p, s)
